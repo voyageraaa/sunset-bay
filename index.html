@@ -49,7 +49,7 @@ h1 small { display:block; margin-top:.35em; font-size:.2em; font-weight:800; let
   <div id="fps"></div>
 </div>
 <div id="turn">把手机竖过来玩</div>
-<script src="pack.js"></script>
+<script src="pack.js?v=22e4a40b"></script>
 <script>
 (function () {
   "use strict";
@@ -80,65 +80,60 @@ h1 small { display:block; margin-top:.35em; font-size:.2em; font-weight:800; let
   (function () { if (!window.AudioBufferSourceNode) return; var st = AudioBufferSourceNode.prototype.start, lastW = -1; AudioBufferSourceNode.prototype.start = function (w, o) { if (w > this.context.currentTime + 0.02) { if (Math.abs(w - lastW) < 0.012) w = lastW; else lastW = w; } return o === undefined ? st.call(this, w || 0) : st.call(this, w || 0, o); }; })();
   function wake() { ctxs.forEach(function (c) { if (c.state !== "running") c.resume(); }); }
   ["pointerdown", "keydown", "touchend"].forEach(function (e) { addEventListener(e, wake, true); });
-  // ---------- 下载：切成小块，从几条互不相干的连接同时下，边下边解压，直接喂给引擎，不在内存里多存一份
-  // 远一点的线路上一条连接只有几百 KB/s，几条一起才跑得满；哪条慢、哪条断，手上那块就交给别的连接
-  var real = window.fetch.bind(window), got = 0, all = 0, net = false, lines = [], want = [], boxes = [], seq = 0, AHEAD = 12, now = function () { return performance.now(); };
+  // ---------- 下载：切成小块，从三条互不相干的连接同时下，边下边解压，直接喂给引擎，不在内存里多存一份
+  // 远一点的线路上一条连接跑不满带宽，浏览器对同一个地址又只肯开一条：带登录信息、不带登录信息各算一条，再加 GitHub 放原文件的那个地址，一共三条。哪条慢、哪条断，手上的块就交给别的
+  var real = window.fetch.bind(window), got = 0, all = 0, net = false, lines = [], want = [], AHEAD = 14, now = function () { return performance.now(); }, lastByte = now();
   var base = location.href.replace(/[?#].*$/, "").replace(/[^\/]*$/, ""), gh = /^([\w-]+)\.github\.io$/.exec(location.hostname), rep = location.pathname.split("/")[1], mirror = gh && rep ? "https://raw.githubusercontent.com/" + gh[1] + "/" + rep + "/main/" : "";
-  Object.keys(P.files).forEach(function (k) { P.files[k].list = P.files[k].parts.map(function (p) { all += p[1]; return { u: p[0], n: p[1], best: 0, fails: 0, jobs: [] }; }); });
+  Object.keys(P.files).forEach(function (k) { P.files[k].list = P.files[k].parts.map(function (p) { all += p[1]; return { u: p[0], n: p[1], best: 0, jobs: [] }; }); });
   // 下过的存在浏览器里，下次打开不用再下；换了新版就把旧的删掉
   var store = null, ready = window.caches && window.isSecureContext && !q.has("nocache") ? caches.open("sunsetbay").then(async function (c) { store = c; var keep = {}; Object.keys(P.files).forEach(function (k) { P.files[k].list.forEach(function (x) { keep[new URL(x.u, location.href).href] = 1; }); }); (await c.keys()).forEach(function (r) { if (!keep[r.url]) c.delete(r); }); }).catch(function () { store = null; }) : Promise.resolve();
-  async function pull(get, u, n, o, tell) { var r = await get(u, o); if (!r.ok) throw new Error(r.status); var rd = r.body.getReader(), out = new Uint8Array(n), at = 0, x; while (!(x = await rd.read()).done) { if (at + x.value.length > n) throw new Error("size"); out.set(x.value, at); at += x.value.length; tell(at); } if (at !== n) throw new Error("short"); return out; }
-  function add(run) { lines.push({ run: run, bad: 0, sp: 0, rest: 0 }); }
-  function direct(root, cred) { return function (j) { var ac = new AbortController(); j.stop = function () { ac.abort(); }; pull(real, root + j.c.u, j.c.n, { credentials: cred, cache: store ? "no-store" : "force-cache", signal: ac.signal }, j.tell).then(function (b) { j.end(null, b); }, function (e) { j.end(e); }); }; }
-  function boxed(b, root) { return function (j) { var id = ++seq; b.jobs[id] = j; j.stop = function () { b.f.contentWindow.postMessage({ id: id, stop: 1 }, "*"); }; b.f.contentWindow.postMessage({ id: id, u: root + j.c.u, n: j.c.n }, "*"); }; }
-  // 小框里的页面和主页面各用各的连接；它只负责把数据块取回来
-  function inbox() { var on = {}; onmessage = function (e) { var d = e.data, last = 0; if (d.stop) { if (on[d.id]) on[d.id].abort(); return; } var ac = on[d.id] = new AbortController(); pull(fetch, d.u, d.n, { credentials: "omit", cache: "no-store", signal: ac.signal }, function (at) { var t = performance.now(); if (t - last > 150) { last = t; parent.postMessage({ id: d.id, at: at }, "*"); } }).then(function (b) { parent.postMessage({ id: d.id, out: b }, "*", [b.buffer]); }, function (x) { parent.postMessage({ id: d.id, err: String(x) }, "*"); }).then(function () { delete on[d.id]; }); }; parent.postMessage({ hi: 1 }, "*"); }
-  function box(sand, free) { var f = document.createElement("iframe"), b = { f: f, jobs: {} }; f.style.display = "none"; if (sand) f.setAttribute("sandbox", "allow-scripts"); if (free) f.credentialless = true; f.srcdoc = "<script>" + pull + "\n(" + inbox + ")()<\/script>"; boxes.push(b); document.body.appendChild(f); }
-  addEventListener("message", function (e) {
-    var b = boxes.find(function (x) { return x.f.contentWindow === e.source; }), d = e.data, j; if (!b || !d) return; if (d.hi) { if (mirror) add(boxed(b, mirror)); add(boxed(b, base)); pump(); return; }
-    j = b.jobs[d.id]; if (!j) return; if (d.at) { j.tell(d.at); return; } delete b.jobs[d.id]; if (d.out) j.end(null, d.out); else j.end(new Error(d.err));
-  });
-  add(direct(base, "same-origin")); if (mirror) add(direct(mirror, "omit")); add(direct(base, "omit")); if (mirror || q.has("lines")) { box(1, 0); box(0, 1); box(1, 1); }
-  function send(l, c) {
-    var j = { l: l, c: c, at: 0, t0: now(), t1: now() }; l.j = j; c.jobs.push(j); net = true;
-    j.tell = function (at) { j.at = at; j.t1 = now(); if (at > c.best) { got += at - c.best; c.best = at; show(); } };
-    j.end = function (e, b) {
-      if (l.j !== j) return; l.j = null; c.jobs.splice(c.jobs.indexOf(j), 1);
-      if (b && !c.done) { l.sp = c.n / (now() - j.t0); l.bad = 0; c.done = true; j.tell(c.n); want.splice(want.indexOf(c), 1); c.jobs.slice().forEach(function (o) { o.cut = true; o.stop(); o.end(); }); if (store) store.put(c.u, new Response(b)).catch(function () { }); c.ok(b); }
-      else if (e && !j.cut) { l.bad++; l.rest = now() + 1000 * l.bad; if (!l.sp && l.bad > 1 && l !== lines[0]) l.off = true; if ((l.sp || l === lines[0]) && ++c.fails > 12 && !c.done) { c.done = true; want.splice(want.indexOf(c), 1); c.no(e); } }
-      pump();
-    };
-    l.run(j);
+  function add(root, cred) { lines.push({ root: root, cred: cred, jobs: [], bad: 0, sp: 0, rest: 0, t1: 0, n: 0, n0: 0 }); }
+  add(base, "same-origin"); if (mirror) add(mirror, "omit"); else if (q.has("mirror")) add(q.get("mirror"), "omit"); add(base, "omit");
+  async function pull(j) {
+    var l = j.l, c = j.c, r = await real(l.root + c.u, { credentials: l.cred, cache: store ? "no-store" : "force-cache", signal: j.ac.signal }); if (!r.ok) throw new Error(r.status); var rd = r.body.getReader(), out = new Uint8Array(c.n), x;
+    while (!(x = await rd.read()).done) { if (j.at + x.value.length > c.n) throw new Error("size"); out.set(x.value, j.at); j.at += x.value.length; l.n += x.value.length; l.t1 = lastByte = now(); if (j.at > c.best) { got += j.at - c.best; c.best = j.at; show(); } }
+    if (j.at !== c.n) throw new Error("short"); return out;
   }
-  // 空下来的连接先拿没人下的块；都有人在下了，就去帮最慢的那块，谁先下完用谁的
+  function off(j) { if (j.gone) return; j.gone = true; j.l.jobs.splice(j.l.jobs.indexOf(j), 1); j.c.jobs.splice(j.c.jobs.indexOf(j), 1); }
+  function send(l, c) {
+    var j = { l: l, c: c, at: 0, ac: new AbortController() }; if (!l.jobs.length) l.t1 = now(); l.jobs.push(j); c.jobs.push(j); net = true;
+    pull(j).then(function (b) {
+      off(j); l.bad = 0; if (c.done) return; c.done = true; want.splice(want.indexOf(c), 1); c.jobs.slice().forEach(function (o) { off(o); o.ac.abort(); }); if (store) store.put(c.u, new Response(b)).catch(function () { }); c.ok(b);
+    }, function (e) { if (j.gone) return; off(j); if (e.message === "404" && l === lines[0]) { fail("游戏刚更新过，请刷新页面重新打开。"); lines = []; return; } hurt(l); }).then(pump);
+  }
+  // 出错的连接歇一会儿再用；一个字节都没下到过、连着错三次的就不用了（原来那条除外）
+  function hurt(l) { l.bad++; l.rest = now() + 1000 * Math.min(8, l.bad); if (!l.n && l.bad > 2 && l !== lines[0]) l.dead = true; }
+  function left(l, j) { var s = 0; for (var i = 0; i < l.jobs.length; i++) { s += l.jobs[i].c.n - l.jobs[i].at; if (l.jobs[i] === j) break; } return s; }
+  // 每条连接排两块，前一块下完后一块立刻接上。没有新的块可拿了，才去帮别的连接下它最来不及的那块，谁先下完用谁的
   function pump() {
-    var t = now(); lines.forEach(function (l) {
-      if (l.off || l.j || l.rest > t) return; var c = want.find(function (x) { return !x.jobs.length; }), w = 0;
-      if (!c && l.sp) want.forEach(function (x) { if (x.jobs.length > 1) return; var o = x.jobs[0], left = o.at ? (x.n - o.at) / o.at * (t - o.t0) : t - o.t0 > 2500 ? 1e9 : 0; if (left > w && left > x.n / l.sp * 1.4 + 1500) { w = left; c = x; } });
+    for (var k = 0; k < 2; k++) lines.forEach(function (l) {
+      if (l.dead || l.jobs.length > k || l.rest > now()) return; var c = want.find(function (x) { return !x.jobs.length; }), w = 0;
+      if (!c && l.sp) want.forEach(function (x) { var o = x.jobs[0]; if (x.jobs.length > 1 || o.l === l) return; var s = o.l.sp ? left(o.l, o) / o.l.sp : now() - o.l.t1 > 3000 ? 1e9 : 0; if (s > w && s > (left(l) + x.n) / l.sp * 1.4 + 1500) { w = s; c = x; } });
       if (c) send(l, c);
     });
   }
   var beat = now(), clock = setInterval(function () {
-    var t = now(), slept = t - beat > 5000; beat = t; lines.forEach(function (l) { var j = l.j; if (!j) return; if (slept) j.t1 = t; else if (t - j.t1 > (j.at ? 12000 : 9000)) { j.stop(); j.end(new Error("timeout")); } });
-    if (got >= all) { clearInterval(clock); boxes.forEach(function (b) { b.f.remove(); }); boxes = []; lines.length = 0; } else pump();
+    var t = now(), dt = t - beat; beat = t; if (got >= all) { clearInterval(clock); return; } if (dt > 5000) { lastByte = t; lines.forEach(function (l) { l.t1 = t; l.n0 = l.n; }); return; }   // 页面被切到后台睡了一会儿，不算断线
+    lines.forEach(function (l) { if (l.jobs.length || l.n > l.n0) { var v = (l.n - l.n0) / dt; l.sp = l.sp ? l.sp * 0.75 + v * 0.25 : v; l.n0 = l.n; } if (l.jobs.length && t - l.t1 > 10000) { l.jobs.slice().forEach(function (j) { off(j); j.ac.abort(); }); hurt(l); } });
+    if (want.length && t - lastByte > 60000) { clearInterval(clock); want.slice().forEach(function (c) { c.no(new Error("网络不通")); }); return; } pump();
   }, 1000);
   async function part(c) {
     await ready; var r = store && await store.match(c.u); if (r) { var b = new Uint8Array(await r.arrayBuffer()); if (b.length === c.n) { got += c.n - c.best; c.best = c.n; show(); return b; } await store.delete(c.u); }
-    return new Promise(function (ok, no) { c.ok = ok; c.no = no; want.push(c); pump(); });
+    return new Promise(function (ok, no) { c.ok = ok; c.no = no; if (!want.length) lastByte = now(); want.push(c); pump(); });
   }
   function open(name) {
     var f = P.files[name], i = 0, L = f.list, go = function (c) { return c.p || (c.p = part(c)); }, far = function () { for (var k = i; k < Math.min(L.length, i + AHEAD); k++) go(L[k]).catch(function () { }); };
-    var s = new ReadableStream({ start: far, pull: async function (c) { if (i >= L.length) { c.close(); return; } far(); try { var b = await go(L[i]); L[i].p = null; i++; c.enqueue(b); } catch (e) { fail("下载中断了，请刷新重试，下过的部分不用重下（" + e.message + "）"); c.error(e); } } }, { highWaterMark: 0 });
+    var s = new ReadableStream({ start: far, pull: async function (c) { if (i >= L.length) { c.close(); return; } far(); try { var b = await go(L[i]); L[i].p = null; i++; c.enqueue(b); } catch (e) { fail("下载中断了（" + e.message + "）。刷新一下接着下，下过的不用重下。"); c.error(e); } } }, { highWaterMark: 0 });
     return new Response(s.pipeThrough(new DecompressionStream("gzip")), { headers: { "Content-Type": f.type, "Content-Length": String(f.size) } });
   }
   window.fetch = function (u, o) { var k = typeof u === "string" ? u.split("?")[0].split("/").pop() : ""; return P.files[k] ? Promise.resolve(open(k)) : real(u, o); };
   var lastT = 0, seen = [];
   function show() {
     var t = now(), mb = function (x) { return (x / 1048576).toFixed(0); }; if (t - lastT < 150 && got < all) return; lastT = t; fill.style.width = (got / all * 88).toFixed(1) + "%"; if (got >= all) { say.textContent = "正在布置场景…" + (net ? "\n第一次会久一点" : ""); return; } if (!net) return;
-    seen.push([t, got]); while (seen.length > 2 && t - seen[0][0] > 9000) seen.shift(); var d = t - seen[0][0], left = d > 1500 && got > seen[0][1] ? (all - got) * d / (got - seen[0][1]) / 1000 : 0;
-    say.textContent = "正在下载 " + mb(got) + " / " + mb(all) + " MB" + (left ? "，大约还要 " + (left > 90 ? Math.ceil(left / 60) + " 分钟" : Math.max(1, Math.ceil(left)) + " 秒") : "") + "\n下过一次，以后打开就不用再下";
+    seen.push([t, got]); while (seen.length > 2 && t - seen[0][0] > 9000) seen.shift(); var d = t - seen[0][0], s = d > 1500 && got > seen[0][1] ? (all - got) * d / (got - seen[0][1]) / 1000 : 0;
+    say.textContent = "正在下载 " + mb(got) + " / " + mb(all) + " MB" + (s ? "，大约还要 " + (s > 90 ? Math.ceil(s / 60) + " 分钟" : Math.max(1, Math.ceil(s)) + " 秒") : "") + "\n下过一次，以后打开就不用再下";
   }
-  if (q.has("lines")) window.LINES = function () { return lines.map(function (l) { return (l.off ? "停" : l.j ? "下" + Math.round(l.j.at / 1024) + "K" : "空") + " " + Math.round(l.sp * 1000 / 1024) + "KB/s 错" + l.bad; }).concat(["等" + want.length, "共" + Math.round(got / 1048576) + "/" + Math.round(all / 1048576)]); };
+  if (q.has("lines")) window.LINES = function () { return lines.map(function (l) { return (l.dead ? "停" : "") + "[" + l.jobs.map(function (j) { return Math.round(j.at / 1024) + "K" + (j.c.jobs.length > 1 ? "帮" : ""); }).join(",") + "] " + Math.round(l.sp * 1000 / 1024) + "KB/s 共" + (l.n / 1048576).toFixed(0) + "MB 错" + l.bad; }).concat(["等" + want.length, Math.round(got / 1048576) + "/" + Math.round(all / 1048576)]); };
   // ---------- 跟游戏打招呼
   window.XP = {
     go: 0,
