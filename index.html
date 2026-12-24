@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>日落湾</title>
+<meta name="description" content="竖屏动作游戏《日落湾》：在海滨大道打怪升级，然后去抢银行。">
+<link rel="icon" href="icon.png">
+<style>
+:root { --pink:#ff3f8e; --gold:#ffd27a; --ink:#120a22; }
+* { box-sizing:border-box; margin:0; padding:0; -webkit-tap-highlight-color:transparent; }
+html,body { height:100%; overflow:hidden; overscroll-behavior:none; background:#120a22; color:#fff; font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif; -webkit-user-select:none; user-select:none; touch-action:none; }
+body::before { content:""; position:fixed; inset:-40px; background:linear-gradient(180deg,#1b1036 0%,#4b1c5e 38%,#b23a68 66%,#f08a5b 84%,#2a1230 100%); filter:saturate(.8) brightness(.55); }
+#stage { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); background:#0b0616; overflow:hidden; box-shadow:0 0 0 1px rgba(255,255,255,.07),0 30px 90px rgba(0,0,0,.55); }
+#stage.phone { box-shadow:none; }
+canvas { display:block; width:100%; height:100%; outline:none; }
+#cover { position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:flex-end; padding:0 8% 9%; background:#120a22 url(cover.jpg) center/cover no-repeat; transition:opacity .45s; }
+#cover::after { content:""; position:absolute; inset:0; background:linear-gradient(180deg,rgba(18,10,34,.62) 0%,rgba(18,10,34,.05) 26%,rgba(18,10,34,0) 48%,rgba(18,10,34,.86) 82%,rgba(18,10,34,.96) 100%); }
+#cover.off { opacity:0; pointer-events:none; }
+#cover > * { position:relative; z-index:1; }
+h1 { position:absolute !important; top:6.5%; left:0; right:0; text-align:center; font-size:clamp(44px,15cqw,96px); font-weight:900; letter-spacing:.06em; color:#ffe0c4; text-shadow:0 .05em 0 rgba(60,10,50,.75),0 .12em .5em rgba(0,0,0,.45); }
+h1 small { display:block; margin-top:.35em; font-size:.2em; font-weight:800; letter-spacing:.42em; text-indent:.42em; color:#ff6aa8; text-shadow:0 .1em .4em rgba(0,0,0,.6); }
+#stage { container-type:inline-size; }
+#bar { width:100%; height:10px; border-radius:6px; background:rgba(255,255,255,.16); overflow:hidden; }
+#bar i { display:block; height:100%; width:0; border-radius:6px; background:linear-gradient(90deg,var(--pink),var(--gold)); transition:width .2s linear; }
+#say { margin-top:12px; font-size:14px; line-height:1.5; color:rgba(255,255,255,.86); text-align:center; min-height:42px; font-variant-numeric:tabular-nums; white-space:pre-line; }
+#go { display:none; width:min(78%,300px); padding:15px 0; margin-bottom:14px; border:0; border-radius:14px; background:var(--pink); color:#fff; font-size:23px; font-weight:900; line-height:1.1; font-family:inherit; letter-spacing:.12em; text-indent:.12em; cursor:pointer; box-shadow:0 5px 0 #b01f5f,0 14px 30px rgba(0,0,0,.4); }
+#go:active { transform:translateY(3px); box-shadow:0 2px 0 #b01f5f; }
+#keys { margin-top:10px; font-size:13px; line-height:1.75; color:rgba(255,255,255,.72); text-align:center; }
+#keys b { color:#fff; font-weight:700; }
+.ready #go { display:block; } .ready #bar,.ready #say { display:none; }
+#opt { display:none; margin-top:12px; font-size:13px; color:rgba(255,255,255,.72); text-align:center; } .ready #opt { display:block; } #pic { display:inline-flex; margin-left:8px; border-radius:9px; background:rgba(255,255,255,.13); overflow:hidden; vertical-align:middle; } #pic button { border:0; padding:7px 15px; background:none; color:rgba(255,255,255,.78); font-size:13px; font-weight:700; line-height:1.2; font-family:inherit; cursor:pointer; } #pic button.on { background:rgba(255,255,255,.92); color:#2a1230; } #opt label { display:inline-block; cursor:pointer; margin-top:6px; padding:6px 8px; } #opt input { vertical-align:-2px; margin-right:5px; accent-color:var(--pink); }
+#fps { position:absolute; left:8px; bottom:8px; z-index:5; display:none; padding:3px 7px; border-radius:6px; background:rgba(0,0,0,.55); font:700 12px/1.3 ui-monospace,Menlo,Consolas,monospace; color:#fff; pointer-events:none; }
+#turn { position:fixed; inset:0; z-index:9; display:none; align-items:center; justify-content:center; background:#120a22; font-size:20px; font-weight:800; } #turn.on { display:flex; }
+.phone .pc { display:none; } .bad #bar { display:none; } .bad #say { color:#ffd9d9; font-size:15px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="game" tabindex="0" width="450" height="975"></canvas>
+  <div id="cover">
+    <h1>日落湾<small>SUNSET BAY</small></h1>
+    <button id="go" type="button">开始</button>
+    <div id="bar"><i></i></div>
+    <div id="say">正在打开…</div>
+    <div id="keys"><b>走路</b>：按住画面拖动<span class="pc">，或 W A S D / 方向键</span><br>靠近就自动打，亮红圈就躲开</div>
+    <div id="opt"><div>画面<span id="pic"><button type="button" data-h="1950">精细</button><button type="button" data-h="1300">流畅</button></span></div><label><input type="checkbox" id="showfps">显示帧率</label></div>
+  </div>
+  <div id="fps"></div>
+</div>
+<div id="turn">把手机竖过来玩</div>
+<script src="pack.js"></script>
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); }, stage = $("stage"), canvas = $("game"), cover = $("cover"), say = $("say"), fill = document.querySelector("#bar i"), P, q = new URLSearchParams(location.search), phone = matchMedia("(pointer:coarse)").matches && Math.min(screen.width, screen.height) < 820, H = 1950;   // 「精细」固定渲染 1950 行，和电脑版一样；「流畅」1300 行，由玩家自己选
+  try { if (localStorage.getItem("pic") === "1300") H = 1300; } catch (e) { } if (q.has("rows")) H = +q.get("rows");
+  // ---------- 画面：竖屏 450:975，电脑上按窗口高度放到最大，手机上铺满
+  function fit() {
+    var w = innerWidth, h = innerHeight, r = 450 / 975, cw, ch; if (q.has("w")) { cw = +q.get("w"); ch = +q.get("h"); } else if (phone && w < h) { cw = w; ch = h; } else { ch = Math.min(h, 1300); cw = ch * r; if (cw > w) { cw = w; ch = cw / r; } }
+    stage.style.width = Math.round(cw) + "px"; stage.style.height = Math.round(ch) + "px"; stage.classList.toggle("phone", phone); $("turn").classList.toggle("on", phone && w > h && !q.has("w")); if (window.unity) window.unity.Module.devicePixelRatio = ratio();
+  }
+  // 画布像素：屏幕再密也只渲染到 1950 行，不多不少
+  function ratio() { if (q.has("dpr")) return +q.get("dpr"); var h = stage.clientHeight || innerHeight; return Math.max(1, Math.min(window.devicePixelRatio || 1, H / h)); }
+  addEventListener("resize", fit); fit();
+  // ---------- 按显卡认得的贴图格式挑一套素材：电脑用 BC，手机用 ASTC
+  var gl = document.createElement("canvas").getContext("webgl2"), bc = gl && gl.getExtension("WEBGL_compressed_texture_s3tc") && gl.getExtension("EXT_texture_compression_bptc"), astc = gl && gl.getExtension("WEBGL_compressed_texture_astc"), S = window.PACK.sets; P = S[q.get("tex")] || (bc && !phone && S.dxt) || (astc && S.astc) || (bc && S.dxt) || null; if (!P) P = S.dxt || S.astc;
+  function fail(t) { document.body.classList.add("bad"); say.textContent = t; }
+  // ---------- 声音：所有声音先过一个限幅器，撞门、爆炸和配乐叠在一起也不破音；浏览器要求点过一次才能出声
+  var ctxs = []; (function () {
+    var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; var con = AudioNode.prototype.connect, lim = new WeakMap();
+    AudioNode.prototype.connect = function (d) {
+      var c = this.context; if (d === c.destination && this !== lim.get(c)) {
+        var l = lim.get(c); if (!l) { var k = c.createDynamicsCompressor(); k.threshold.value = -3; k.knee.value = 1.5; k.ratio.value = 20; k.attack.value = 0.002; k.release.value = 0.14; l = c.createGain(); l.gain.value = 0.96; lim.set(c, l); con.call(k, l); con.call(l, c.destination); l.xpIn = k; ctxs.push(c); }
+        return con.apply(this, [l.xpIn].concat([].slice.call(arguments, 1)));
+      } return con.apply(this, arguments);
+    };
+  })();
+  // 几层配乐是同一刻一起起播的，浏览器的时钟在几次调用之间会往前走几毫秒：对到同一个时刻，一个采样都不差
+  (function () { if (!window.AudioBufferSourceNode) return; var st = AudioBufferSourceNode.prototype.start, lastW = -1; AudioBufferSourceNode.prototype.start = function (w, o) { if (w > this.context.currentTime + 0.02) { if (Math.abs(w - lastW) < 0.012) w = lastW; else lastW = w; } return o === undefined ? st.call(this, w || 0) : st.call(this, w || 0, o); }; })();
+  function wake() { ctxs.forEach(function (c) { if (c.state !== "running") c.resume(); }); }
+  ["pointerdown", "keydown", "touchend"].forEach(function (e) { addEventListener(e, wake, true); });
+  // ---------- 下载：大文件切成小块并行下，边下边解压，直接喂给引擎，不在内存里多存一份
+  var real = window.fetch.bind(window), got = 0, all = 0, t0 = performance.now(), lanes = 6, live = 0, wait = [];
+  // 下过的存在浏览器里，下次打开不用再下；换了新版就把旧的删掉
+  var store = null, ready = window.caches && window.isSecureContext && !q.has("nocache") ? caches.open("sunsetbay").then(async function (c) { store = c; var keep = {}; Object.keys(P.files).forEach(function (k) { P.files[k].parts.forEach(function (x) { keep[new URL(x[0], location.href).href] = 1; }); }); (await c.keys()).forEach(function (r) { if (!keep[r.url]) c.delete(r); }); }).catch(function () { store = null; }) : Promise.resolve();
+  Object.keys(P.files).forEach(function (k) { P.files[k].parts.forEach(function (p) { all += p[1]; }); });
+  function slot() { return live < lanes ? (live++, Promise.resolve()) : new Promise(function (r) { wait.push(r); }); }
+  function free() { var n = wait.shift(); if (n) n(); else live--; }
+  async function part(p) {
+    await ready;
+    for (var n = 0; ; n++) {
+      await slot(); var had = 0; try {
+        var r = store && await store.match(p[0]), kept = !!r; if (!r) r = await real(p[0], { cache: "force-cache" }); if (!r.ok) throw new Error(r.status + " " + p[0]); var rd = r.body.getReader(), out = new Uint8Array(p[1]), at = 0;
+        for (;;) { var x = await rd.read(); if (x.done) break; if (at + x.value.length > p[1]) throw new Error("size"); out.set(x.value, at); at += x.value.length; had += x.value.length; got += x.value.length; show(); }
+        if (at !== p[1]) { if (kept) await store.delete(p[0]); throw new Error("short"); } if (store && !kept) store.put(p[0], new Response(out.slice(0))).catch(function () { }); free(); return out;
+      } catch (e) { free(); got -= had; if (n >= 5) throw e; await new Promise(function (r) { setTimeout(r, 600 * (n + 1)); }); }
+    }
+  }
+  function open(name) {
+    var f = P.files[name], i = 0, q2 = f.parts.map(function (p) { var h = {}; h.go = function () { return h.p || (h.p = part(p)); }; return h; });
+    var s = new ReadableStream({ start: function () { q2.slice(0, 4).forEach(function (h) { h.go().catch(function () { }); }); }, pull: async function (c) { if (i >= q2.length) { c.close(); return; } for (var k = i; k < Math.min(q2.length, i + 4); k++) q2[k].go().catch(function () { }); try { var b = await q2[i].go(); q2[i].p = null; q2[i] = { go: null }; i++; c.enqueue(b); } catch (e) { fail("下载中断了，请刷新重试（" + e.message + "）"); c.error(e); } } }, { highWaterMark: 0 });
+    return new Response(s.pipeThrough(new DecompressionStream("gzip")), { headers: { "Content-Type": f.type, "Content-Length": String(f.size) } });
+  }
+  window.fetch = function (u, o) { var k = typeof u === "string" ? u.split("?")[0].split("/").pop() : ""; return P.files[k] ? Promise.resolve(open(k)) : real(u, o); };
+  var stageK = 0, lastT = 0;
+  function show() {
+    var now = performance.now(); if (now - lastT < 120 && got < all) return; lastT = now; var k = got / all, mb = function (x) { return (x / 1048576).toFixed(0); }, sp = got / Math.max(1, now - t0) * 1000, left = (all - got) / Math.max(1, sp);
+    fill.style.width = (k * 88).toFixed(1) + "%"; if (got < all) say.textContent = "正在下载 " + mb(got) + " / " + mb(all) + " MB" + (now - t0 > 1500 ? "，大约还要 " + (left > 90 ? Math.ceil(left / 60) + " 分钟" : Math.max(1, Math.ceil(left)) + " 秒") : "") + "\n下过一次，以后打开就不用再下"; else say.textContent = "正在布置场景…\n第一次会久一点";
+  }
+  // ---------- 跟游戏打招呼
+  window.XP = {
+    go: 0,
+    ready: function () { fill.style.width = "100%"; if (q.has("auto") || q.has("x")) { start(); return; } document.body.classList.add("ready"); $("go").focus(); },
+    warm: function (k) { fill.style.width = (88 + 12 * k).toFixed(1) + "%"; }
+  };
+  if (window.XPTEST) window.XPTEST(window.XP);
+  function start() {
+    if (phone && !q.has("x")) { var d = document.documentElement, f = d.requestFullscreen || d.webkitRequestFullscreen; if (f) try { Promise.resolve(f.call(d, { navigationUI: "hide" })).then(function () { return screen.orientation && screen.orientation.lock && screen.orientation.lock("portrait"); }).catch(function () { }); } catch (e) { } }
+    if ($("showfps").checked || q.has("fps")) meter(); document.body.classList.remove("ready"); window.XP.go = H; wake(); cover.classList.add("off"); setTimeout(function () { cover.style.display = "none"; }, 500); canvas.focus(); }
+  // 左下角的帧率：每秒平均，后面是这一秒里最慢的一帧
+  function meter() { var b = $("fps"), n = 0, t = 0, l = 0, w = 0; b.style.display = "block"; requestAnimationFrame(function f(x) { if (l) w = Math.max(w, x - l); l = x; if (!t) t = x; n++; if (x - t >= 1000) { b.textContent = Math.round((n - 1) * 1000 / (x - t)) + " 帧  最慢 " + Math.round(w) + "ms"; n = 1; t = x; w = 0; } requestAnimationFrame(f); }); }
+  try { $("showfps").checked = localStorage.getItem("fps") === "1"; $("showfps").addEventListener("change", function () { localStorage.setItem("fps", this.checked ? "1" : "0"); }); } catch (e) { }
+  [].forEach.call(document.querySelectorAll("#pic button"), function (b, i, all) { var on = function () { all.forEach(function (x) { x.classList.toggle("on", +x.dataset.h === H); }); }; on(); b.addEventListener("click", function () { H = +b.dataset.h; try { localStorage.setItem("pic", String(H)); } catch (e) { } on(); fit(); }); });
+  // 系统把显卡收走了（手机切出去太久、内存紧张）：说清楚怎么办，不留一块黑屏
+  canvas.addEventListener("webglcontextlost", function () { cover.style.display = ""; cover.classList.remove("off"); fail("画面被系统收回了，刷新一下就能重新开始。"); });
+  document.addEventListener("visibilitychange", function () { ctxs.forEach(function (c) { if (document.hidden) c.suspend(); else if (window.XP.go) c.resume(); }); });
+  $("go").addEventListener("click", start);
+  addEventListener("pointerdown", function () { if (window.XP.go) canvas.focus(); });
+  addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  // ---------- 能不能跑
+  if (!gl) return fail("这个浏览器没有开启 WebGL 2，换新版的 Chrome、Edge 或 Safari 试试。");
+  if (!(P === S.astc ? astc : bc)) return fail("这台设备的显卡认不出游戏的贴图格式，换台电脑或手机试试。");
+  if (typeof DecompressionStream === "undefined") return fail("浏览器版本太旧了，请更新到新版的 Chrome、Edge 或 Safari。");
+  var lose = gl.getExtension("WEBGL_lose_context"); if (lose) lose.loseContext();
+  var s = document.createElement("script"); s.src = P.loader; s.onerror = function () { fail("下载失败，请刷新重试。"); };
+  s.onload = function () {
+    createUnityInstance(canvas, { dataUrl: P.data, frameworkUrl: P.framework, codeUrl: P.code, streamingAssetsUrl: "StreamingAssets", companyName: "XP Studio", productName: "SunsetBay", productVersion: P.ver, matchWebGLToCanvasSize: true, devicePixelRatio: ratio(), showBanner: function (m, ty) { if (ty === "error") fail(m); } })
+      .then(function (u) { window.unity = u; }).catch(function (e) { fail("没能启动：" + (e && e.message || e)); });
+  };
+  document.body.appendChild(s);
+})();
+</script>
+</body>
+</html>
